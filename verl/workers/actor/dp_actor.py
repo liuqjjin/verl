@@ -393,6 +393,8 @@ class DataParallelPPOActor(BasePPOActor):
         # Include rollout_log_probs for computing rollout_corr metrics in bypass mode
         if "rollout_log_probs" in data.batch.keys():
             select_keys.append("rollout_log_probs")
+        if "policy_weights" in data.batch.keys():
+            select_keys.append("policy_weights")
 
         has_multi_modal_inputs = "multi_modal_inputs" in data.non_tensor_batch.keys()
         non_tensor_select_keys = ["multi_modal_inputs"] if has_multi_modal_inputs else []
@@ -434,6 +436,15 @@ class DataParallelPPOActor(BasePPOActor):
                         loss_scale_factor = response_mask.shape[0] / self.config.ppo_mini_batch_size
                     else:
                         loss_scale_factor = 1 / self.gradient_accumulation
+
+                    policy_weights = model_inputs.get("policy_weights")
+                    if policy_weights is not None:
+                        advantages = core_algos.apply_policy_loss_weights(
+                            advantages=advantages,
+                            response_mask=response_mask,
+                            policy_weights=policy_weights,
+                            loss_scale_factor=loss_scale_factor,
+                        )
 
                     # all return: (bsz, response_length)
                     calculate_entropy = False

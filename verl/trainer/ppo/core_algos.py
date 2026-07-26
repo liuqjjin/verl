@@ -808,6 +808,36 @@ def agg_loss(loss_mat: torch.Tensor, loss_mask: torch.Tensor, loss_agg_mode: str
     return loss
 
 
+def apply_policy_loss_weights(
+    advantages: torch.Tensor,
+    response_mask: torch.Tensor,
+    policy_weights: torch.Tensor,
+    loss_scale_factor: float,
+) -> torch.Tensor:
+    """Apply globally normalized policy weights before micro-batch reduction.
+
+    ``compute_policy_loss_vanilla`` takes a token mean and the actor later
+    multiplies that scalar by ``loss_scale_factor``.  The compensating factor
+    below makes the resulting policy-gradient contribution equal to the
+    weighted token sum, independent of the micro-batch partition.
+    """
+    if advantages.shape != response_mask.shape or policy_weights.shape != response_mask.shape:
+        raise ValueError(
+            "advantages, response_mask, and policy_weights must have identical shapes; "
+            f"got {advantages.shape}, {response_mask.shape}, {policy_weights.shape}"
+        )
+    if loss_scale_factor <= 0:
+        raise ValueError(f"loss_scale_factor must be positive, got {loss_scale_factor}")
+    if torch.any(policy_weights < 0):
+        raise ValueError("policy_weights must be non-negative")
+
+    token_count = response_mask.to(dtype=advantages.dtype).sum()
+    if float(token_count.item()) == 0:
+        return torch.zeros_like(advantages)
+    compensation = token_count / float(loss_scale_factor)
+    return advantages * policy_weights.to(dtype=advantages.dtype) * compensation
+
+
 @deprecated("verl.trainer.ppo.core_algos.compute_policy_loss_vanilla")
 def compute_policy_loss(
     old_log_prob,
