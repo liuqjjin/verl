@@ -39,6 +39,13 @@ logger = logging.getLogger(__file__)
 logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
 
 
+def _critic_update_batch_keys(data: DataProto) -> list[str]:
+    keys = ["input_ids", "responses", "response_mask", "attention_mask", "position_ids", "values", "returns"]
+    if "value_mask" in data.batch:
+        keys.append("value_mask")
+    return keys
+
+
 class DataParallelPPOCritic(BasePPOCritic):
     def __init__(self, config, critic_module: nn.Module, critic_optimizer: optim.Optimizer):
         super().__init__(config=config)
@@ -194,7 +201,7 @@ class DataParallelPPOCritic(BasePPOCritic):
         self.critic_module.train()
         metrics = {}
 
-        select_keys = ["input_ids", "responses", "response_mask", "attention_mask", "position_ids", "values", "returns"]
+        select_keys = _critic_update_batch_keys(data)
         has_multi_modal_inputs = "multi_modal_inputs" in data.non_tensor_batch.keys()
         non_tensor_select_keys = ["multi_modal_inputs"] if has_multi_modal_inputs else []
 
